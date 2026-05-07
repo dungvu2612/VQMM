@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vòng Quay May Mắn Pro</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; background: #2c3e50; color: white; margin: 0; padding: 20px; }
+        
+        .container { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px; }
+        
+        /* Vòng quay & Mũi tên */
+        .wheel-box { position: relative; width: 400px; height: 400px; }
+        #canvas { border: 8px solid #ecf0f1; border-radius: 50%; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        
+        .arrow { 
+            position: absolute; top: -20px; left: 50%; transform: translateX(-50%);
+            width: 0; height: 0; 
+            border-left: 20px solid transparent; border-right: 20px solid transparent;
+            border-top: 40px solid #e74c3c; z-index: 10;
+        }
+
+        /* Bảng điều khiển */
+        .controls { background: #34495e; padding: 20px; border-radius: 10px; min-width: 300px; }
+        textarea { width: 100%; height: 150px; padding: 10px; border-radius: 5px; border: none; margin-bottom: 10px; font-size: 16px; }
+        button { padding: 12px 30px; font-size: 18px; cursor: pointer; border: none; border-radius: 5px; transition: 0.3s; }
+        #spinBtn { background: #27ae60; color: white; width: 100%; font-weight: bold; }
+        #spinBtn:disabled { background: #7f8c8d; cursor: not-allowed; }
+
+        /* Banner chúc mừng */
+        #banner {
+            display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95); color: #333; padding: 40px;
+            border-radius: 20px; box-shadow: 0 0 50px rgba(0,0,0,0.8); z-index: 100;
+            text-align: center; border: 5px solid #f1c40f;
+        }
+        #banner h2 { color: #e67e22; margin-top: 0; }
+        #banner button { background: #3498db; color: white; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <h1>VÒNG QUAY MAY MẮN</h1>
+
+    <div class="container">
+        <div class="wheel-box">
+            <div class="arrow"></div>
+            <canvas id="canvas" width="400" height="400"></canvas>
+        </div>
+
+        <div class="controls">
+            <h3>Nhập danh sách quà tặng</h3>
+            <p>(Mỗi dòng là một món quà)</p>
+            <textarea id="listGifts">Iphone 15
+Voucher 50k
+Móc khóa
+Tai nghe
+Chúc bạn may mắn
+Thêm lượt</textarea>
+            <button id="spinBtn">QUAY NGAY</button>
+        </div>
+    </div>
+
+    <div id="banner">
+        <h2>CHÚC MỪNG!</h2>
+        <p style="font-size: 24px;">Bạn đã trúng:</p>
+        <strong id="prizeText" style="font-size: 32px; color: #c0392b;"></strong>
+        <br>
+        <button onclick="closeBanner()">Đóng</button>
+    </div>
+
+    <script>
+       const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const btn = document.getElementById('spinBtn');
+const listGiftsInput = document.getElementById('listGifts');
+const banner = document.getElementById('banner');
+const prizeText = document.getElementById('prizeText');
+
+let gifts = [];
+const colors = ['#f1c40f', '#e67e22', '#e74c3c', '#9b59b6', '#3498db', '#2ecc71', '#1abc9c', '#34495e'];
+
+let startAngle = 0;
+let arc = 0;
+let spinTimeout = null;
+let spinAngleStart = 0;
+let spinTime = 0;
+let spinTimeTotal = 0;
+let finalTargetAngle = 0; // Góc dừng cuối cùng đã được kiểm duyệt
+
+function drawWheel() {
+    gifts = listGiftsInput.value.split('\n').filter(item => item.trim() !== "");
+    if (gifts.length === 0) return;
+    
+    arc = Math.PI / (gifts.length / 2);
+    ctx.clearRect(0, 0, 400, 400);
+
+    for(let i = 0; i < gifts.length; i++) {
+        const angle = startAngle + i * arc;
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.beginPath();
+        ctx.moveTo(200, 200);
+        ctx.arc(200, 200, 190, angle, angle + arc, false);
+        ctx.lineTo(200, 200);
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        
+        ctx.save();
+        ctx.fillStyle = "white";
+        ctx.font = "bold 14px Arial";
+        ctx.translate(200 + Math.cos(angle + arc / 2) * 120, 200 + Math.sin(angle + arc / 2) * 120);
+        ctx.rotate(angle + arc / 2 + Math.PI / 2);
+        ctx.fillText(gifts[i], -ctx.measureText(gifts[i]).width / 2, 0);
+        ctx.restore();
+    }
+}
+
+// Hàm tính toán kết quả trước khi quay
+function calculateValidTarget() {
+    let testAngle = startAngle;
+    let targetIndex = -1;
+    let foundValid = false;
+    let randomSpin = 0;
+
+    while (!foundValid) {
+        // Tạo một lực quay ngẫu nhiên
+        randomSpin = Math.random() * 10 + 10; 
+        let testSpinTimeTotal = Math.random() * 3 + 4 * 1000;
+        
+        // Giả lập góc dừng cuối cùng dựa trên công thức giảm tốc (easeOut)
+        let totalRotation = 0;
+        let t = 0;
+        while (t < testSpinTimeTotal) {
+            t += 30;
+            totalRotation += (randomSpin - easeOut(t, 0, randomSpin, testSpinTimeTotal)) * Math.PI / 180;
+        }
+
+        let finalAngle = startAngle + totalRotation;
+        
+        // Tính toán index của ô sẽ dừng lại dưới mũi tên (góc 270 độ hoặc -90 độ)
+        const degrees = finalAngle * 180 / Math.PI + 90;
+        const arcd = arc * 180 / Math.PI;
+        targetIndex = Math.floor((360 - degrees % 360) / arcd);
+        if (targetIndex < 0) targetIndex += gifts.length;
+
+        // Kiểm tra điều kiện "Dũng"
+        if (!gifts[targetIndex].toLowerCase().includes("dũng")) {
+            foundValid = true;
+            spinAngleStart = randomSpin;
+            spinTimeTotal = testSpinTimeTotal;
+        }
+    }
+}
+
+function rotateWheel() {
+    spinTime += 30;
+    if(spinTime >= spinTimeTotal) {
+        stopRotateWheel();
+        return;
+    }
+    const spinAngle = spinAngleStart - easeOut(spinTime, 0, spinAngleStart, spinTimeTotal);
+    startAngle += (spinAngle * Math.PI / 180);
+    drawWheel();
+    spinTimeout = setTimeout(rotateWheel, 30);
+}
+
+function stopRotateWheel() {
+    clearTimeout(spinTimeout);
+    const degrees = startAngle * 180 / Math.PI + 90;
+    const arcd = arc * 180 / Math.PI;
+    let index = Math.floor((360 - degrees % 360) / arcd);
+    if (index < 0) index += gifts.length;
+    
+    prizeText.innerText = gifts[index];
+    banner.style.display = "block";
+    btn.disabled = false;
+}
+
+function easeOut(t, b, c, d) {
+    const ts = (t /= d) * t;
+    const tc = ts * t;
+    return b + c * (tc + -3 * ts + 3 * t);
+}
+
+function closeBanner() {
+    banner.style.display = "none";
+}
+
+btn.addEventListener('click', () => {
+    gifts = listGiftsInput.value.split('\n').filter(item => item.trim() !== "");
+    // Kiểm tra xem có ô nào không phải "Dũng" không để tránh lặp vô tận
+    const hasValidGift = gifts.some(g => !g.toLowerCase().includes("dũng"));
+    
+    if (!hasValidGift) {
+        return alert("Phải có ít nhất một lựa chọn không chứa chữ 'Dũng'!");
+    }
+
+    btn.disabled = true;
+    spinTime = 0;
+    calculateValidTarget(); // Tính toán góc dừng an toàn trước
+    rotateWheel(); // Bắt đầu hiệu ứng quay
+});
+
+listGiftsInput.addEventListener('input', drawWheel);
+drawWheel();
+    </script>
+</body>
+</html>
